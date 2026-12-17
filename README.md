@@ -39,9 +39,7 @@ A comunicação serial utiliza a UART1 do ESP32, com os pinos configurados por s
 | GPIO 16 (RX) | TX |
 
 **Observações:**
-- Alimentar o radar com 5V.
-- Manter o GND comum entre os dispositivos.
-- Confirmar que o sinal TX do radar trabalha com nível lógico de 3,3V antes de conectá-lo ao ESP32.
+- Os pinos do radar são 2,00mm por isso é necessário cabos 2,00mm para 2,54mm
 
 ## Bibliotecas necessárias
 
