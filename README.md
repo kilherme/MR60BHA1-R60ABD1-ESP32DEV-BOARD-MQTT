@@ -1,17 +1,20 @@
-# MR60BHA1 / R60ABD1 – ESP32-Dev-Board MQTT
+# MR60BHA1 / R60ABD1 – ESP32 DevKit V1 MQTT
 
-Projeto de integração dos radares milimétricos **MR60BHA1 / R60ABD1** com a placa ESP32 DevKit V1, permitindo a aquisição de dados do sensor e sua disponibilização através do protocolo MQTT.
+Projeto de integração dos sensores de radar milimétrico **MR60BHA1 / R60ABD1** com o microcontrolador ESP32 DevKit V1.
 
-A comunicação com o radar é realizada via UART, enquanto o ESP32 utiliza Wi-Fi para conectar-se ao broker MQTT.
+O firmware realiza a leitura dos dados de frequência cardíaca e respiratória através da comunicação serial UART e publica os valores em um broker MQTT utilizando conexão Wi-Fi.
+
+O objetivo é disponibilizar os dados do radar para sistemas de monitoramento, automação residencial e aplicações IoT.
 
 ## Funcionalidades
 
-- Comunicação serial UART com o radar milimétrico.
-- Leitura e processamento dos dados disponibilizados pelo sensor.
-- Conectividade Wi-Fi através do ESP32.
-- Publicação de informações utilizando MQTT.
-- Integração com brokers MQTT, como Mosquitto.
-- Possibilidade de integração com sistemas de automação e monitoramento.
+- Comunicação UART com o radar milimétrico.
+- Leitura de frequência cardíaca (BPM).
+- Leitura de frequência respiratória (RPM).
+- Conexão Wi-Fi em modo cliente (Station).
+- Publicação dos dados via MQTT.
+- Monitoramento da conexão MQTT pelo Serial Monitor.
+- Reconexão gerenciada pelo loop da biblioteca MQTT.
 
 ## Hardware utilizado
 
@@ -19,106 +22,179 @@ A comunicação com o radar é realizada via UART, enquanto o ESP32 utiliza Wi-F
 |---|---|
 | Microcontrolador | ESP32 DevKit V1 |
 | Sensor | MR60BHA1 / R60ABD1 |
-| Comunicação com radar | UART |
-| Comunicação de rede | Wi-Fi |
-| Protocolo de comunicação | MQTT |
-| Broker MQTT | Mosquitto ou compatível |
+| Comunicação | UART |
+| Rede | Wi-Fi 2.4 GHz |
+| Protocolo | MQTT |
+| Broker | Mosquitto ou compatível |
 
 ## Diagrama de ligação
 
-A comunicação entre o ESP32 e o radar utiliza a UART2.
+A comunicação serial utiliza a UART1 do ESP32, com os pinos configurados por software.
 
 | ESP32 DevKit V1 | Radar – Interface 1 |
 |---|---|
 | VIN (5V) | 5V |
 | GND | GND |
-| GPIO 17 (TX2) | RX |
-| GPIO 16 (RX2) | TX |
+| GPIO 17 (TX) | RX |
+| GPIO 16 (RX) | TX |
 
-**Atenção:**
+**Observações:**
 - Alimentar o radar com 5V.
 - Manter o GND comum entre os dispositivos.
-- Confirmar que o sinal TX do radar utiliza nível lógico de 3,3V antes de conectá-lo ao ESP32.
+- Confirmar que o sinal TX do radar trabalha com nível lógico de 3,3V antes de conectá-lo ao ESP32.
 
 ## Bibliotecas necessárias
 
-Para compilar o firmware, é necessário instalar as seguintes bibliotecas:
+O projeto depende de duas bibliotecas:
 
 ### 1. Seeed Studio MR60BHA1 Sensor
 
-Biblioteca responsável pela comunicação serial e interpretação dos dados do radar.
+Responsável pela comunicação com o radar e interpretação dos dados de frequência cardíaca e respiratória.
 
-Repositório oficial:
+Repositório:
 
 https://github.com/limengdu/Seeed-Studio-MR60BHA1-Sensor
 
-Instalação:
-1. Acesse o repositório.
-2. Baixe o projeto em ZIP.
-3. Abra o Arduino IDE.
-4. Acesse **Sketch → Include Library → Add .ZIP Library**.
-5. Selecione o arquivo ZIP baixado.
+O firmware utiliza a biblioteca através do cabeçalho:
+
+`60ghzbreathheart.h`
 
 ### 2. PicoMQTT
 
-Biblioteca utilizada para implementar a comunicação MQTT no ESP32.
+Biblioteca responsável pela comunicação MQTT entre o ESP32 e o broker.
 
 Repositório:
 
 https://github.com/mlesniew/PicoMQTT
 
-Instale a biblioteca seguindo o procedimento de instalação disponibilizado no repositório.
+Cabeçalho utilizado:
 
-## Configuração
+`PicoMQTT.h`
 
-Antes de compilar e enviar o firmware para o ESP32, configure os parâmetros de conexão de acordo com sua rede.
+As duas bibliotecas precisam estar instaladas no Arduino IDE antes da compilação.
 
-Os parâmetros incluem:
+## Configuração do projeto
 
-- SSID da rede Wi-Fi.
-- Senha da rede Wi-Fi.
-- Endereço IP ou hostname do broker MQTT.
-- Porta de comunicação MQTT.
-- Parâmetros de publicação MQTT, conforme definidos no firmware.
+### Wi-Fi
+
+As configurações de rede são definidas pelas variáveis:
+
+```cpp
+#define WIFI_SSID "NomeDoWifi"
+#define WIFI_PASSWORD "senhadowifi"
+```
+
+Também é possível utilizar um arquivo `config.h` para definir essas informações.
+
+Exemplo:
+
+```cpp
+#define WIFI_SSID "MinhaRede"
+#define WIFI_PASSWORD "MinhaSenha"
+```
+
+O firmware verifica a existência de `config.h` e utiliza essas configurações quando disponíveis.
 
 ### Broker MQTT
 
-O projeto pode ser utilizado com brokers compatíveis com MQTT, como:
+O endereço IP do broker é definido diretamente no código:
 
-- Mosquitto
-- Outros brokers MQTT compatíveis.
+```cpp
+PicoMQTT::Client mqtt("192.168.1.15");
+```
 
-A configuração de autenticação deve corresponder à configuração do broker utilizado.
+Altere o endereço para o IP ou hostname do seu servidor MQTT.
 
-## Compilação e instalação
+O firmware apresentado não configura autenticação por usuário e senha.
 
-1. Abra o projeto no Arduino IDE.
-2. Instale as bibliotecas necessárias.
-3. Selecione a placa **ESP32 Dev Module**.
-4. Configure os parâmetros de Wi-Fi e MQTT.
-5. Selecione a porta serial correspondente ao ESP32.
-6. Compile e carregue o firmware.
+## Tópicos MQTT
+
+O projeto publica dois tópicos:
+
+| Tópico | Informação | Unidade |
+|---|---|---|
+| `MR60BHA1/batimentos` | Frequência cardíaca | BPM |
+| `MR60BHA1/respiracao` | Frequência respiratória | RPM |
+
+### Exemplo de mensagens
+
+Frequência cardíaca:
+
+```text
+Tópico: MR60BHA1/batimentos
+Payload: 75
+```
+
+Frequência respiratória:
+
+```text
+Tópico: MR60BHA1/respiracao
+Payload: 16
+```
+
+Os valores são enviados como texto contendo números inteiros, sem JSON.
+
+**Importante:** os eventos de onda cardíaca, onda respiratória e classificação do estado respiratório são identificados no firmware, mas não são publicados via MQTT nesta versão. Somente os valores de frequência cardíaca e respiratória são publicados.
+
+## Monitoramento MQTT
+
+É possível acompanhar as mensagens utilizando MQTT Explorer ou Mosquitto.
+
+Exemplo de assinatura de todos os tópicos:
+
+```bash
+mosquitto_sub -h 192.168.1.15 -t "MR60BHA1/#" -v
+```
+
+Para acompanhar somente os batimentos:
+
+```bash
+mosquitto_sub -h 192.168.1.15 -t "MR60BHA1/batimentos" -v
+```
+
+Para acompanhar somente a respiração:
+
+```bash
+mosquitto_sub -h 192.168.1.15 -t "MR60BHA1/respiracao" -v
+```
+
+Substitua o endereço IP pelo endereço do seu broker MQTT.
+
+## Instalação e compilação
+
+1. Instale o Arduino IDE.
+2. Instale o suporte às placas ESP32.
+3. Instale a biblioteca Seeed Studio MR60BHA1 Sensor.
+4. Instale a biblioteca PicoMQTT.
+5. Abra o arquivo `MR60BHA1-R60ABD1-ESP32DEV-BOARD-MQTT.ino`.
+6. Configure o Wi-Fi.
+7. Configure o endereço IP do broker MQTT.
+8. Selecione a placa ESP32 Dev Module.
+9. Compile e carregue o firmware.
 
 ## Aplicações
 
-Este projeto pode servir como base para:
+Este projeto pode ser utilizado como base para:
 
-- Monitoramento de frequência cardíaca.
-- Monitoramento respiratório.
-- Sistemas de monitoramento sem contato.
+- Monitoramento de frequência cardíaca sem contato.
+- Monitoramento de frequência respiratória.
 - Integração com Home Assistant.
-- Sistemas de aquisição de dados via MQTT.
-- Projetos de IoT e automação residencial.
+- Sistemas de aquisição de dados IoT.
+- Monitoramento de ambientes.
+- Projetos de automação residencial utilizando MQTT.
+
+**Nota:** os valores fornecidos pelo radar são dados de sensores e não devem ser considerados medições médicas ou diagnósticos clínicos.
 
 ## Referências
 
 - [Seeed Studio – MR60BHA1 Sensor Library](https://github.com/limengdu/Seeed-Studio-MR60BHA1-Sensor)
-- [PicoMQTT – MQTT Library for ESP8266/ESP32](https://github.com/mlesniew/PicoMQTT)
+- [PicoMQTT – MQTT Library](https://github.com/mlesniew/PicoMQTT)
+- [Eclipse Mosquitto](https://mosquitto.org/)
 
 ## Autor
 
-**GitHub:** https://github.com/kilherme
+GitHub: https://github.com/kilherme
 
-## Projeto
+## Repositório
 
 https://github.com/kilherme/MR60BHA1-R60ABD1-ESP32DEV-BOARD-MQTT
