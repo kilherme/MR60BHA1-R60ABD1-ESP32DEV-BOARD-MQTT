@@ -1,4 +1,4 @@
-# MR60BHA1 / R60ABD1 – ESP32 Dev Board MQTT
+# MR60BHA1 / R60ABD1 – ESP32-Dev-Board MQTT
 
 Projeto de integração dos radares milimétricos **MR60BHA1 / R60ABD1** com a placa ESP32 DevKit V1, permitindo a aquisição de dados do sensor e sua disponibilização através do protocolo MQTT.
 
