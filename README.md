@@ -6,6 +6,10 @@ O firmware realiza a leitura dos dados de frequência cardíaca e respiratória 
 
 O objetivo é disponibilizar os dados do radar para sistemas de monitoramento, automação residencial e aplicações IoT.
 
+![Painel de monitoramento no aplicativo IoT MQTT Panel](images/iot-mqtt-panel.jpg)
+
+*Exemplo de painel no aplicativo **IoT MQTT Panel** exibindo batimentos, respiração e distância do radar em tempo real.*
+
 ## Funcionalidades
 
 - Comunicação UART com o radar milimétrico.
@@ -15,6 +19,7 @@ O objetivo é disponibilizar os dados do radar para sistemas de monitoramento, a
 - Publicação dos dados via MQTT.
 - Monitoramento da conexão MQTT pelo Serial Monitor.
 - Reconexão gerenciada pelo loop da biblioteca MQTT.
+- Visualização dos dados em gráficos no celular com o aplicativo IoT MQTT Panel (recomendado).
 
 ## Hardware utilizado
 
@@ -107,7 +112,7 @@ O firmware apresentado não configura autenticação por usuário e senha.
 
 ## Tópicos MQTT
 
-O projeto publica dois tópicos:
+O projeto publica os seguintes tópicos:
 
 | Tópico | Informação | Unidade |
 |---|---|---|
@@ -162,6 +167,30 @@ mosquitto_sub -h 192.168.1.15 -t "MR60BHA1/respiracao" -v
 
 Substitua o endereço IP pelo endereço do seu broker MQTT.
 
+### Aplicativo recomendado: IoT MQTT Panel
+
+Para acompanhar os dados direto no celular, com gráficos em tempo real, recomendo o aplicativo **IoT MQTT Panel**, disponível para Android e iOS. Ele permite montar um painel personalizado com gráficos de linha, medidores e campos de texto, sem escrever nenhum código.
+
+A imagem no topo deste README mostra um painel com três gráficos de linha: **Batimentos (BPM)**, **Respiração (RPM)** e **Distância do Radar**.
+
+Como configurar:
+
+1. Instale o **IoT MQTT Panel** na loja de aplicativos do seu celular.
+2. Crie uma nova conexão informando o endereço IP do broker (o mesmo configurado no firmware), porta `1883` e deixe usuário e senha em branco, já que o broker não usa autenticação.
+3. Adicione um painel do tipo **Line Graph** para cada informação e associe ao tópico correspondente:
+
+| Painel | Tópico | Unidade sugerida |
+|---|---|---|
+| Batimentos | `MR60BHA1/batimentos` | BPM |
+| Respiração | `MR60BHA1/respiracao` | RPM |
+| Distância do Radar | `MR60BHA1/distancia` | m |
+
+4. Os demais tópicos (`movimento`, `pos_x`, `pos_y`) também podem ser adicionados da mesma forma.
+
+**Observações:**
+- O celular precisa conseguir acessar o broker. Na mesma rede Wi-Fi isso funciona direto; fora de casa é necessário expor o broker ou usar uma VPN.
+- O radar só envia batimentos e respiração com a pessoa parada e dentro da área de detecção, então os gráficos podem ficar estáveis ou sem novos valores quando não há leitura.
+
 ## Instalação e compilação
 
 1. Instale o Arduino IDE.
@@ -192,6 +221,7 @@ Este projeto pode ser utilizado como base para:
 - [Seeed Studio – MR60BHA1 Sensor Library](https://github.com/limengdu/Seeed-Studio-MR60BHA1-Sensor)
 - [PicoMQTT – MQTT Library](https://github.com/mlesniew/PicoMQTT)
 - [Eclipse Mosquitto](https://mosquitto.org/)
+- IoT MQTT Panel (aplicativo para Android e iOS)
 
 ## Autor
 
