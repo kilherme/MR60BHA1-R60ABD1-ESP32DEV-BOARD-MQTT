@@ -6,7 +6,7 @@ O firmware realiza a leitura dos dados de frequência cardíaca e respiratória 
 
 O objetivo é disponibilizar os dados do radar para sistemas de monitoramento, automação residencial e aplicações IoT.
 
-![Painel de monitoramento no aplicativo IoT MQTT Panel](images/iot-mqtt-panel.jpg)
+![Painel de monitoramento no aplicativo IoT MQTT Panel](iot-mqtt-panel.jpg)
 
 *Exemplo de painel no aplicativo **IoT MQTT Panel** exibindo batimentos, respiração e distância do radar em tempo real.*
 
