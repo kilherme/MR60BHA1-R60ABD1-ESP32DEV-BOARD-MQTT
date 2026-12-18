@@ -12,14 +12,14 @@
 #endif
 
 #ifndef WIFI_PASSWORD
-#define WIFI_PASSWORD "senhadowifi"
+#define WIFI_PASSWORD "Senhadowifi"
 #endif
 
 // Intervalo (ms) de publicação dos valores de presença/posição/movimento
 #define INTERVALO_PUBLICACAO_MS 1000
 
 // Broker MQTT
-PicoMQTT::Client mqtt("192.168.1.1");
+PicoMQTT::Client mqtt("192.168.1.15"");
 
 // Radar UART1
 HardwareSerial RadarSerial(1);
@@ -136,6 +136,12 @@ void setup() {
 
 // ---------------------------------------------------------------------------
 void loop() {
+
+if (WiFi.status() != WL_CONNECTED) {
+  WiFi.reconnect();
+  delay(500);
+  return;
+}
 
   // Mantém MQTT ativo e reconecta automaticamente
   mqtt.loop();
