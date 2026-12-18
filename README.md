@@ -113,6 +113,10 @@ O projeto publica dois tópicos:
 |---|---|---|
 | `MR60BHA1/batimentos` | Frequência cardíaca | BPM |
 | `MR60BHA1/respiracao` | Frequência respiratória | RPM |
+| `MR60BHA1/distancia`  | Distância do Sensor | metros |
+| `MR60BHA1/movimento`  | Índice de Movimento | - |
+| `MR60BHA1/pos_x`  | Posição X | - |
+| `MR60BHA1/pos_y`  | Posição X | - |
 
 ### Exemplo de mensagens
 
