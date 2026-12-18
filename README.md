@@ -116,7 +116,7 @@ O projeto publica dois tópicos:
 | `MR60BHA1/distancia`  | Distância do Sensor | metros |
 | `MR60BHA1/movimento`  | Índice de Movimento | - |
 | `MR60BHA1/pos_x`  | Posição X | - |
-| `MR60BHA1/pos_y`  | Posição X | - |
+| `MR60BHA1/pos_y`  | Posição Y | - |
 
 ### Exemplo de mensagens
 
