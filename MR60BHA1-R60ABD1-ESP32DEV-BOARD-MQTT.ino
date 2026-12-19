@@ -19,7 +19,7 @@
 #define INTERVALO_PUBLICACAO_MS 1000
 
 // Broker MQTT
-PicoMQTT::Client mqtt("192.168.1.15"");
+PicoMQTT::Client mqtt("192.168.1.15");
 
 // Radar UART1
 HardwareSerial RadarSerial(1);
@@ -102,7 +102,9 @@ void setup() {
   Serial.begin(115200);
 
   // Comunicação com o radar
-  RadarSerial.begin(115200, SERIAL_8N1, 16, 17);
+RadarSerial.setRxBufferSize(2048);
+RadarSerial.begin(115200, SERIAL_8N1, 16, 17);
+RadarSerial.setTimeout(50);
 
   Serial.println("Inicializando radar...");
 
@@ -137,10 +139,27 @@ void setup() {
 // ---------------------------------------------------------------------------
 void loop() {
 
+static uint32_t lastDebug = 0;
+
+if (millis() - lastDebug >= 5000) {
+  lastDebug = millis();
+
+  Serial.printf(
+    "Alive: %lu | Heap: %u | WiFi: %d | UART: %d\n",
+    millis(), ESP.getFreeHeap(),
+    WiFi.status(), RadarSerial.available()
+  );
+}
+
+static uint32_t lastReconnect = 0;
+
 if (WiFi.status() != WL_CONNECTED) {
-  WiFi.reconnect();
-  delay(500);
-  return;
+  if (millis() - lastReconnect >= 10000) {
+    lastReconnect = millis();
+    WiFi.reconnect();
+  }
+} else {
+  mqtt.loop();
 }
 
   // Mantém MQTT ativo e reconecta automaticamente
