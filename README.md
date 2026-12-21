@@ -191,6 +191,27 @@ Como configurar:
 - O celular precisa conseguir acessar o broker. Na mesma rede Wi-Fi isso funciona direto; fora de casa é necessário expor o broker ou usar uma VPN.
 - O radar só envia batimentos e respiração com a pessoa parada e dentro da área de detecção, então os gráficos podem ficar estáveis ou sem novos valores quando não há leitura.
 
+## Aplicativo Android: RadarVital
+
+O [RadarVital](https://github.com/kilherme/R60ABD1-MR60BHA1-MQTT) é um aplicativo Android, desenvolvido em Kotlin e Jetpack Compose, feito para este projeto. Ele recebe os dados do radar via MQTT, salva as leituras no próprio celular e mostra o monitoramento em tempo real e o histórico.
+
+<p align="center">
+  <img src="radarvital-ao-vivo.png" alt="Tela Ao Vivo do RadarVital" width="45%">
+  <img src="radarvital-graficos.png" alt="Tela de gráficos do RadarVital" width="45%">
+</p>
+
+*À esquerda, a tela **Ao Vivo**; à direita, os **Gráficos** por intervalo de horário.*
+
+Principais recursos:
+
+- Visualização tipo radar com posição X/Y, rastro recente e status de presença.
+- Batimentos, respiração, distância e movimentação em tempo real.
+- Gráficos de até 12 horas, com histórico organizado por dia.
+- Exportação diária em CSV.
+- Conexão por TCP, TLS, WebSocket ou WSS, com usuário e senha opcionais.
+
+Requer Android 7.0 ou superior. No app, abra a aba **MQTT** e informe o mesmo broker configurado no firmware (porta `1883` para TCP). As instruções de compilação estão no [repositório do aplicativo](https://github.com/kilherme/R60ABD1-MR60BHA1-MQTT).
+
 ## Instalação e compilação
 
 1. Instale o Arduino IDE.
@@ -222,6 +243,7 @@ Este projeto pode ser utilizado como base para:
 - [PicoMQTT – MQTT Library](https://github.com/mlesniew/PicoMQTT)
 - [Eclipse Mosquitto](https://mosquitto.org/)
 - IoT MQTT Panel (aplicativo para Android e iOS)
+- [RadarVital – Aplicativo Android](https://github.com/kilherme/R60ABD1-MR60BHA1-MQTT)
 
 ## Autor
 
