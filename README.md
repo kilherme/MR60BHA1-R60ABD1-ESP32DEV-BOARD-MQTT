@@ -4,7 +4,7 @@ Projeto de integração dos sensores de radar milimétrico **MR60BHA1 / R60ABD1*
 
 O firmware realiza a leitura dos dados de frequência cardíaca e respiratória através da comunicação serial UART e publica os valores em um broker MQTT sem autenticação utilizando conexão Wi-Fi.
 
-O objetivo é disponibilizar os dados do radar para sistemas de monitoramento, automação residencial e aplicações IoT.
+O objetivo é disponibilizar os dados do radar para sistemas de monitoramento, automação residencial e aplicações IoT. Pode ser para monitoramento do sono e acompanhamento de pessoas acamadas.
 
 ![Painel de monitoramento no aplicativo IoT MQTT Panel](iot-mqtt-panel.jpg)
 
