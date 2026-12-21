@@ -167,7 +167,7 @@ mosquitto_sub -h 192.168.1.15 -t "MR60BHA1/respiracao" -v
 
 Substitua o endereço IP pelo endereço do seu broker MQTT.
 
-### Aplicativo recomendado: IoT MQTT Panel
+### Aplicativo : IoT MQTT Panel
 
 Para acompanhar os dados direto no celular, com gráficos em tempo real, recomendo o aplicativo **IoT MQTT Panel**, disponível para Android e iOS. Ele permite montar um painel personalizado com gráficos de linha, medidores e campos de texto, sem escrever nenhum código.
 
@@ -191,7 +191,7 @@ Como configurar:
 - O celular precisa conseguir acessar o broker. Na mesma rede Wi-Fi isso funciona direto; fora de casa é necessário expor o broker ou usar uma VPN.
 - O radar só envia batimentos e respiração com a pessoa parada e dentro da área de detecção, então os gráficos podem ficar estáveis ou sem novos valores quando não há leitura.
 
-## Aplicativo Android: RadarVital
+## Aplicativo Recomendado Android: RadarVital
 
 O [RadarVital](https://github.com/kilherme/R60ABD1-MR60BHA1-MQTT) é um aplicativo Android, desenvolvido em Kotlin e Jetpack Compose, feito para este projeto. Ele recebe os dados do radar via MQTT, salva as leituras no próprio celular e mostra o monitoramento em tempo real e o histórico.
 
