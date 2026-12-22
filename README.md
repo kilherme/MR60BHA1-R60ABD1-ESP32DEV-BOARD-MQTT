@@ -212,6 +212,30 @@ Principais recursos:
 
 Requer Android 7.0 ou superior. No app, abra a aba **MQTT** e informe o mesmo broker configurado no firmware (porta `1883` para TCP). As instruções de compilação estão no [repositório do aplicativo](https://github.com/kilherme/R60ABD1-MR60BHA1-MQTT).
 
+
+## Script Linux: captura_mqtt.py e graficos_mqtt.py
+
+
+Os scripts Python feito para este projeto são captura_mqtt.py e graficos_mqtt.py 
+O script captura_mqtt.py recebe os dados do radar via MQTT, salva as leituras na pasta dados em formato CSV  enquanto o graficos_mqtt.py mostra o histórico salvo.
+Ele abre o navegador com um gráfico por tópico numérico (batimentos, respiração, presença, distância, movimento, X e Y). Tópicos de texto como estado_movimento e o JSON ficam no CSV, mas não entram nos gráficos. O HTML carrega o plotly.js pela internet; se quiser um arquivo que abra offline, use --offline.
+
+<p align="center">
+  <img src="iot-mqtt-panel.jpg" alt="Captura pra uso em Debug" width="45%">
+</p>
+
+Para usar o script:
+
+Opção 1: pip install paho-mqtt pandas plotly
+Opção 2: pip3 install paho-mqtt pandas plotly
+Opção 3: sudo apt install python-plotly
+
+python graficos_mqtt.py --offline ou python3 graficos_mqtt.py --offline
+
+- Batimentos, respiração, distância e movimentação em tempo real.
+- Gráficos com possibilidade de zoom para qualquer trecho, gravados numa linha contínua
+
+
 ## Instalação e compilação
 
 1. Instale o Arduino IDE.
