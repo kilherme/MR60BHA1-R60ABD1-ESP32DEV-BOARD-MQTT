@@ -28,6 +28,7 @@ BreathHeart_60GHz radar = BreathHeart_60GHz(&RadarSerial);
 // ---------------------------------------------------------------------------
 // Tópicos MQTT
 // ---------------------------------------------------------------------------
+const char* TOPICO_TIPORESPIRACAO = "MR60BHA1/trespiracao";
 const char* TOPICO_BATIMENTOS = "MR60BHA1/batimentos";
 const char* TOPICO_RESPIRACAO = "MR60BHA1/respiracao";
 const char* TOPICO_PRESENCA   = "MR60BHA1/presenca";          // 0 / 1
@@ -253,21 +254,25 @@ if (WiFi.status() != WL_CONNECTED) {
       // RESPIRAÇÃO NORMAL
       case BREATHNOR:
         Serial.println("Respiracao normal");
+        mqtt.publish(TOPICO_TIPORESPIRACAO, "R");
         break;
 
       // RESPIRAÇÃO ACELERADA
       case BREATHRAPID:
         Serial.println("Respiracao acelerada");
+        mqtt.publish(TOPICO_TIPORESPIRACAO, "A");
         break;
 
       // RESPIRAÇÃO LENTA
       case BREATHSLOW:
         Serial.println("Respiracao lenta");
+        mqtt.publish(TOPICO_TIPORESPIRACAO, "L");
         break;
 
       // SEM INFORMAÇÃO RESPIRATÓRIA
       case BREATHNONE:
         Serial.println("Aguardando respiracao...");
+        mqtt.publish(TOPICO_TIPORESPIRACAO, "W");
         break;
 
       // VALOR DA RESPIRAÇÃO
