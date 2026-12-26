@@ -19,8 +19,35 @@
 #define INTERVALO_PUBLICACAO_MS 1000
 #define INTERVALO_ONDA_MS       200  // 1 ponto a cada 200 ms (5 Hz)
 
-// Broker MQTT
-PicoMQTT::Client mqtt("192.168.1.15");
+// Broker MQTT (credenciais definidas em config.h)
+#ifndef MQTT_HOST
+#define MQTT_HOST "192.168.1.15"
+#endif
+
+#ifndef MQTT_PORT
+#define MQTT_PORT 1883
+#endif
+
+#ifndef MQTT_CLIENT_ID
+#define MQTT_CLIENT_ID "esp32c3-radar"
+#endif
+
+#ifndef MQTT_USERNAME
+#define MQTT_USERNAME "SEU_USUARIO_MQTT"
+#endif
+
+#ifndef MQTT_PASSWORD
+#define MQTT_PASSWORD "SUA_SENHA_MQTT"
+#endif
+
+// PicoMQTT::Client(host, port, client_id, username, password)
+PicoMQTT::Client mqtt(
+  MQTT_HOST,
+  MQTT_PORT,
+  MQTT_CLIENT_ID,
+  MQTT_USERNAME,
+  MQTT_PASSWORD
+);
 
 // Radar UART1
 HardwareSerial RadarSerial(1);
@@ -159,6 +186,10 @@ void setup() {
 
   mqtt.disconnected_callback = [] {
     Serial.println("MQTT desconectado!");
+  };
+
+  mqtt.connection_failure_callback = [] {
+    Serial.println("Falha ao conectar ao MQTT. Verifique broker, usuário e senha.");
   };
 
   mqtt.begin();
