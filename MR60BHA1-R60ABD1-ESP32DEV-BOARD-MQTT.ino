@@ -77,6 +77,12 @@ struct FilaOnda {
   uint8_t fim    = 0;
   uint8_t qtd    = 0;
 
+void limpar() {
+    inicio = 0;
+    fim    = 0;
+    qtd    = 0;
+  }
+
   void adicionar(uint8_t v1, uint8_t v2, uint8_t v3, uint8_t v4, uint8_t v5) {
     uint8_t pts[5] = {v1, v2, v3, v4, v5};
     for (int i = 0; i < 5; i++) {
@@ -227,8 +233,11 @@ void loop() {
       case NOONE:
         estado.presenca = false;
         estado.movendo  = false;
+        estado.temMov   = false;
         estado.temDist  = false;
         estado.temPos   = false;
+        filaResp.limpar(); // Descarta pontos pendentes imediatamente
+        filaBat.limpar();
         break;
 
       case SOMEONE:
@@ -264,10 +273,10 @@ void loop() {
     }
   }
 
-  // ---- Respiração e batimentos -------------------------------------------
+  // ---- Respiração e batimentos (só processa se houver presença) ----------
   radar.Breath_Heart();
 
-  if (radar.sensor_report != 0x00) {
+  if (estado.presenca && radar.sensor_report != 0x00) {
     switch (radar.sensor_report) {
       case HEARTRATEVAL: {
         int batimentos = radar.heart_rate;
@@ -275,7 +284,6 @@ void loop() {
         break;
       }
 
-      // Enfileira os 5 pontos da onda cardíaca
       case HEARTRATEWAVE:
         filaBat.adicionar(radar.heart_point_1, radar.heart_point_2,
                           radar.heart_point_3, radar.heart_point_4,
@@ -288,7 +296,6 @@ void loop() {
         break;
       }
 
-      // Enfileira os 5 pontos da onda respiratória
       case BREATHWAVE:
         filaResp.adicionar(radar.breath_point_1, radar.breath_point_2,
                            radar.breath_point_3, radar.breath_point_4,
@@ -301,19 +308,22 @@ void loop() {
   if (millis() - ultimoEnvioOnda >= INTERVALO_ONDA_MS) {
     ultimoEnvioOnda = millis();
 
-    uint8_t ponto;
-    char buf[8];
+    if (estado.presenca) {
+      uint8_t ponto;
+      char buf[8];
 
-    if (filaResp.retirar(ponto)) {
-      snprintf(buf, sizeof(buf), "%u", ponto);
-      mqtt.publish(TOPICO_ONDA_RESPIRACAO, buf);
-    }
+      if (filaResp.retirar(ponto)) {
+        snprintf(buf, sizeof(buf), "%u", ponto);
+        mqtt.publish(TOPICO_ONDA_RESPIRACAO, buf);
+      }
 
-    if (filaBat.retirar(ponto)) {
-      snprintf(buf, sizeof(buf), "%u", ponto);
-      mqtt.publish(TOPICO_ONDA_BATIMENTOS, buf);
+      if (filaBat.retirar(ponto)) {
+        snprintf(buf, sizeof(buf), "%u", ponto);
+        mqtt.publish(TOPICO_ONDA_BATIMENTOS, buf);
+      }
     }
   }
+
 
   // ---- Publicação periódica do estado --------------------------------------
   if (millis() - ultimaPublicacao >= INTERVALO_PUBLICACAO_MS) {
