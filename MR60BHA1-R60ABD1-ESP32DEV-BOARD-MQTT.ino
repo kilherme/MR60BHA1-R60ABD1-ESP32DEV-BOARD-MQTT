@@ -1,5 +1,7 @@
 #include <Arduino.h>
 #include <WiFi.h>
+#include <Wire.h>
+#include <BH1750.h>
 #include <60ghzbreathheart.h>
 #include <PicoMQTT.h>
 
@@ -14,6 +16,10 @@
 #ifndef WIFI_PASSWORD
 #define WIFI_PASSWORD "Senhadowifi"
 #endif
+
+// Pinos I2C para o BH1750 (padrão ESP32 WROOM; ajuste se usar ESP32-C3)
+#define I2C_SDA 21
+#define I2C_SCL 22
 
 // Intervalos de publicação
 #define INTERVALO_PUBLICACAO_MS 1000
@@ -52,6 +58,10 @@ PicoMQTT::Client mqtt(
 HardwareSerial RadarSerial(1);
 BreathHeart_60GHz radar = BreathHeart_60GHz(&RadarSerial);
 
+// Sensor de Luminosidade BH1750
+BH1750 lightMeter;
+bool bh1750Ativo = false;
+
 // Constantes do protocolo Seeed Studio MR60BHA1
 #define FRAME_HEAD1       0x53
 #define FRAME_HEAD2       0x59
@@ -75,6 +85,7 @@ const char* TOPICO_MOVIMENTO       = "MR60BHA1/movimento";
 const char* TOPICO_DISTANCIA       = "MR60BHA1/distancia";
 const char* TOPICO_POS_X           = "MR60BHA1/pos_x";
 const char* TOPICO_POS_Y           = "MR60BHA1/pos_y";
+const char* TOPICO_LUMINOSIDADE    = "MR60BHA1/luminosidade";    // lux
 const char* TOPICO_JSON            = "MR60BHA1/estado";
 
 // ---------------------------------------------------------------------------
@@ -115,17 +126,18 @@ struct FilaOnda {
 uint32_t ultimoEnvioOnda = 0;
 
 // ---------------------------------------------------------------------------
-// Estado mais recente lido do radar
+// Estado mais recente lido do radar e sensores
 // ---------------------------------------------------------------------------
 struct EstadoRadar {
-  bool  presenca    = false;
-  bool  movendo     = false;
-  bool  temMov      = false;
-  bool  temDist     = false;
-  bool  temPos      = false;
-  float movimento   = 0;
-  float distancia   = 0;
+  bool  presenca     = false;
+  bool  movendo      = false;
+  bool  temMov       = false;
+  bool  temDist      = false;
+  bool  temPos       = false;
+  float movimento    = 0;
+  float distancia    = 0;
   float x = 0, y = 0, z = 0;
+  float luminosidade = -1.0;
 } estado;
 
 uint32_t ultimaPublicacao = 0;
@@ -140,6 +152,15 @@ void publicaFloat(const char* topico, float valor, int casas = 2) {
 }
 
 void publicaEstado() {
+  // Lê luminosidade do BH1750 se estiver inicializado
+  if (bh1750Ativo && lightMeter.measurementReady()) {
+    float lux = lightMeter.readLightLevel();
+    if (lux >= 0) {
+      estado.luminosidade = lux;
+      publicaFloat(TOPICO_LUMINOSIDADE, estado.luminosidade, 1);
+    }
+  }
+
   mqtt.publish(TOPICO_PRESENCA, estado.presenca ? "1" : "0");
   mqtt.publish(TOPICO_ESTADO_MOV, estado.movendo ? "movendo" : "parado");
 
@@ -153,17 +174,21 @@ void publicaEstado() {
     }
   }
 
-  char json[200];
+  char json[240];
   if (estado.presenca) {
     snprintf(json, sizeof(json),
              "{\"presenca\":1,\"movendo\":%d,\"movimento\":%.0f,"
-             "\"distancia\":%.2f,\"x\":%.2f,\"y\":%.2f,\"z\":%.2f}",
+             "\"distancia\":%.2f,\"x\":%.2f,\"y\":%.2f,\"z\":%.2f,"
+             "\"luminosidade\":%.1f}",
              estado.movendo ? 1 : 0, estado.movimento,
-             estado.distancia, estado.x, estado.y, estado.z);
+             estado.distancia, estado.x, estado.y, estado.z,
+             estado.luminosidade);
   } else {
     snprintf(json, sizeof(json),
              "{\"presenca\":0,\"movendo\":0,\"movimento\":0,"
-             "\"distancia\":null,\"x\":null,\"y\":null,\"z\":null}");
+             "\"distancia\":null,\"x\":null,\"y\":null,\"z\":null,"
+             "\"luminosidade\":%.1f}",
+             estado.luminosidade);
   }
   mqtt.publish(TOPICO_JSON, json);
 }
@@ -269,84 +294,83 @@ void processarRadar() {
 void setup() {
   Serial.begin(115200);
 
+  // Inicializa barramento I2C e BH1750
+  Wire.begin(I2C_SDA, I2C_SCL);
+  if (lightMeter.begin(BH1750::CONTINUOUS_HIGH_RES_MODE)) {
+    bh1750Ativo = true;
+    Serial.println("BH1750 inicializado com sucesso!");
+  } else {
+    Serial.println("Aviso: BH1750 nao encontrado. Verifique SDA/SCL e endereco (0x23/0x5C).");
+  }
+
+  // Inicializa Radar
   RadarSerial.setRxBufferSize(2048);
   RadarSerial.begin(115200, SERIAL_8N1, 16, 17);
   RadarSerial.setTimeout(50);
 
-  Serial.println("Inicializando radar em modo tempo real...");
-  delay(500);
-  radar.ModeSelect_fuc(1); // Ativa o envio das ondas em tempo real
-
-  WiFi.mode(WIFI_STA);
-  WiFi.begin(WIFI_SSID, WIFI_PASSWORD);
-
-  Serial.print("Conectando ao WiFi");
-  while (WiFi.status() != WL_CONNECTED) {
-    delay(500);
-    Serial.print(".");
-  }
-
-  Serial.println("\nWiFi conectado!");
-  Serial.print("IP: ");
-  Serial.println(WiFi.localIP());
-
-  mqtt.connected_callback = [] {
-    Serial.println("MQTT conectado!");
-  };
-
-  mqtt.disconnected_callback = [] {
-    Serial.println("MQTT desconectado!");
-  };
-
-  mqtt.begin();
+Serial.println("Inicializando radar em modo tempo real...");
+delay(500);
+radar.ModeSelect_fuc(1); // Ativa o envio das ondas em tempo real
+// WiFi
+WiFi.mode(WIFI_STA);
+WiFi.begin(WIFI_SSID, WIFI_PASSWORD);
+Serial.print("Conectando ao WiFi");
+while (WiFi.status() != WL_CONNECTED) {
+delay(500);
+Serial.print(".");
 }
-
+Serial.println("\nWiFi conectado!");
+Serial.print("IP: ");
+Serial.println(WiFi.localIP());
+// MQTT
+mqtt.connected_callback = [] {
+Serial.println("MQTT conectado!");
+};
+mqtt.disconnected_callback = [] {
+Serial.println("MQTT desconectado!");
+};
+mqtt.begin();
+}
+// ---------------------------------------------------------------------------
 void loop() {
-  static uint32_t lastDebug = 0;
-  if (millis() - lastDebug >= 5000) {
-    lastDebug = millis();
-    Serial.printf("Alive: %lu | Heap: %u | WiFi: %d | UART: %d\n",
-                  millis(), ESP.getFreeHeap(), WiFi.status(), RadarSerial.available());
-  }
-
-  static uint32_t lastReconnect = 0;
-  if (WiFi.status() != WL_CONNECTED) {
-    if (millis() - lastReconnect >= 10000) {
-      lastReconnect = millis();
-      WiFi.reconnect();
-    }
-  } else {
-    mqtt.loop();
-  }
-
-  // Lê e distribui todos os pacotes disponíveis na serial sem perda
-  processarRadar();
-
-  // Despacha 1 ponto individual de cada onda a cada 200 ms
-  if (millis() - ultimoEnvioOnda >= INTERVALO_ONDA_MS) {
-    ultimoEnvioOnda = millis();
-
-    if (estado.presenca) {
-      uint8_t ponto;
-      char buf[8];
-
-      if (filaResp.retirar(ponto)) {
-        snprintf(buf, sizeof(buf), "%u", ponto);
-        mqtt.publish(TOPICO_ONDA_RESPIRACAO, buf);
-      }
-
-      if (filaBat.retirar(ponto)) {
-        snprintf(buf, sizeof(buf), "%u", ponto);
-        mqtt.publish(TOPICO_ONDA_BATIMENTOS, buf);
-      }
-    }
-  }
-
-  // Publicação periódica do estado
-  if (millis() - ultimaPublicacao >= INTERVALO_PUBLICACAO_MS) {
-    ultimaPublicacao = millis();
-    publicaEstado();
-  }
-
-  delay(5);
+static uint32_t lastDebug = 0;
+if (millis() - lastDebug >= 5000) {
+lastDebug = millis();
+Serial.printf("Alive: %lu | Heap: %u | WiFi: %d | UART: %d | Lux: %.1f\n",
+millis(), ESP.getFreeHeap(), WiFi.status(),
+RadarSerial.available(), estado.luminosidade);
+}
+static uint32_t lastReconnect = 0;
+if (WiFi.status() != WL_CONNECTED) {
+if (millis() - lastReconnect >= 10000) {
+lastReconnect = millis();
+WiFi.reconnect();
+}
+} else {
+mqtt.loop();
+}
+// Lê e distribui todos os pacotes disponíveis na serial sem perda
+processarRadar();
+// Despacha 1 ponto individual de cada onda a cada 200 ms
+if (millis() - ultimoEnvioOnda >= INTERVALO_ONDA_MS) {
+ultimoEnvioOnda = millis();
+if (estado.presenca) {
+uint8_t ponto;
+char buf[8];
+if (filaResp.retirar(ponto)) {
+snprintf(buf, sizeof(buf), "%u", ponto);
+mqtt.publish(TOPICO_ONDA_RESPIRACAO, buf);
+}
+if (filaBat.retirar(ponto)) {
+snprintf(buf, sizeof(buf), "%u", ponto);
+mqtt.publish(TOPICO_ONDA_BATIMENTOS, buf);
+}
+}
+}
+// Publicação periódica do estado (inclui BH1750)
+if (millis() - ultimaPublicacao >= INTERVALO_PUBLICACAO_MS) {
+ultimaPublicacao = millis();
+publicaEstado();
+}
+delay(5);
 }
