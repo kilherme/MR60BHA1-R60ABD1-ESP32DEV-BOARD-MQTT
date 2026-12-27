@@ -19,7 +19,7 @@
 #define INTERVALO_PUBLICACAO_MS 1000
 #define INTERVALO_ONDA_MS       200  // 1 ponto a cada 200 ms (5 Hz)
 
-// Broker MQTT (credenciais definidas em config.h)
+// Broker MQTT
 #ifndef MQTT_HOST
 #define MQTT_HOST "192.168.1.15"
 #endif
@@ -40,7 +40,6 @@
 #define MQTT_PASSWORD "SUA_SENHA_MQTT"
 #endif
 
-// PicoMQTT::Client(host, port, client_id, username, password)
 PicoMQTT::Client mqtt(
   MQTT_HOST,
   MQTT_PORT,
@@ -53,31 +52,41 @@ PicoMQTT::Client mqtt(
 HardwareSerial RadarSerial(1);
 BreathHeart_60GHz radar = BreathHeart_60GHz(&RadarSerial);
 
+// Constantes do protocolo Seeed Studio MR60BHA1
+#define FRAME_HEAD1       0x53
+#define FRAME_HEAD2       0x59
+#define FRAME_END1        0x54
+#define FRAME_END2        0x43
+#define CMD_HUMAN_PSE     0x80
+#define CMD_BREATH_INF    0x81
+#define CMD_HEART_INF     0x85
+
 // ---------------------------------------------------------------------------
 // Tópicos MQTT
 // ---------------------------------------------------------------------------
+const char* TOPICO_TIPORESPIRACAO  = "MR60BHA1/trespiracao";     // R / A / L / W
 const char* TOPICO_BATIMENTOS      = "MR60BHA1/batimentos";
 const char* TOPICO_RESPIRACAO      = "MR60BHA1/respiracao";
-const char* TOPICO_ONDA_BATIMENTOS = "MR60BHA1/onda_batimentos"; // 1 ponto (0-255, centro 128)
-const char* TOPICO_ONDA_RESPIRACAO = "MR60BHA1/onda_respiracao"; // 1 ponto (0-255, centro 128)
+const char* TOPICO_ONDA_BATIMENTOS = "MR60BHA1/onda_batimentos"; // 0-255
+const char* TOPICO_ONDA_RESPIRACAO = "MR60BHA1/onda_respiracao"; // 0-255
 const char* TOPICO_PRESENCA        = "MR60BHA1/presenca";        // 0 / 1
 const char* TOPICO_ESTADO_MOV      = "MR60BHA1/estado_movimento";// parado / movendo
-const char* TOPICO_MOVIMENTO       = "MR60BHA1/movimento";       // parâmetro do corpo
-const char* TOPICO_DISTANCIA       = "MR60BHA1/distancia";       // metros
-const char* TOPICO_POS_X           = "MR60BHA1/pos_x";           // metros
-const char* TOPICO_POS_Y           = "MR60BHA1/pos_y";           // metros
-const char* TOPICO_JSON            = "MR60BHA1/estado";          // tudo em um JSON
+const char* TOPICO_MOVIMENTO       = "MR60BHA1/movimento";
+const char* TOPICO_DISTANCIA       = "MR60BHA1/distancia";
+const char* TOPICO_POS_X           = "MR60BHA1/pos_x";
+const char* TOPICO_POS_Y           = "MR60BHA1/pos_y";
+const char* TOPICO_JSON            = "MR60BHA1/estado";
 
 // ---------------------------------------------------------------------------
-// Filas circulares não-bloqueantes para suavizar o envio das ondas (200 ms)
+// Filas circulares para suavizar o envio das ondas (200 ms)
 // ---------------------------------------------------------------------------
 struct FilaOnda {
-  uint8_t dados[15]; // Comporta até 3 pacotes (3 segundos) sem perda
+  uint8_t dados[15];
   uint8_t inicio = 0;
   uint8_t fim    = 0;
   uint8_t qtd    = 0;
 
-void limpar() {
+  void limpar() {
     inicio = 0;
     fim    = 0;
     qtd    = 0;
@@ -153,11 +162,107 @@ void publicaEstado() {
              estado.distancia, estado.x, estado.y, estado.z);
   } else {
     snprintf(json, sizeof(json),
-             "{\"presenca\":0,\"movendo\":0,\"movimento\":%.0f,"
-             "\"distancia\":null,\"x\":null,\"y\":null,\"z\":null}",
-             estado.movimento);
+             "{\"presenca\":0,\"movendo\":0,\"movimento\":0,"
+             "\"distancia\":null,\"x\":null,\"y\":null,\"z\":null}");
   }
   mqtt.publish(TOPICO_JSON, json);
+}
+
+// ---------------------------------------------------------------------------
+// Parser unificado da UART (evita perda de pacotes)
+// ---------------------------------------------------------------------------
+void processarRadar() {
+  static uint8_t msg[24];
+
+  while (RadarSerial.available() >= 2) {
+    if (RadarSerial.read() == FRAME_HEAD1) {
+      if (RadarSerial.peek() == FRAME_HEAD2) {
+        RadarSerial.read();
+
+        size_t len = RadarSerial.readBytesUntil(FRAME_END2, msg, sizeof(msg) - 1);
+        if (len < 6 || msg[len - 1] != FRAME_END1) continue;
+
+        uint8_t control = msg[0];
+        uint8_t command = msg[1];
+
+        // 1. PRESENÇA, MOVIMENTO, DISTÂNCIA E POSIÇÃO (0x80)
+        if (control == CMD_HUMAN_PSE) {
+          switch (command) {
+            case 0x01: // PRESENCE_INF
+              if (msg[4] == 0x00) { // NOONE
+                estado.presenca  = false;
+                estado.movendo   = false;
+                estado.temMov    = false;
+                estado.movimento = 0;
+                estado.temDist   = false;
+                estado.temPos    = false;
+                filaResp.limpar();
+                filaBat.limpar();
+              } else if (msg[4] == 0x01) { // SOMEONE
+                estado.presenca = true;
+              }
+              break;
+
+            case 0x02: // MOVE_INF
+              if (msg[4] == 0x01) {
+                estado.presenca = true;
+                estado.movendo  = false;
+              } else if (msg[4] == 0x02) {
+                estado.presenca = true;
+                estado.movendo  = true;
+              }
+              break;
+
+            case 0x03: // BODY_SIG
+              estado.movimento = msg[4];
+              estado.temMov    = true;
+              break;
+
+            case 0x04: // DISTANCE
+              estado.distancia = ((msg[4] << 8) | msg[5]) / 100.0;
+              estado.temDist   = true;
+              break;
+
+            case 0x05: { // DIRECTIONS
+              auto parseCoord = [](uint8_t hi, uint8_t lo) -> float {
+                int16_t val = ((hi & 0x7F) << 8) | lo;
+                if (hi & 0x80) val = -val;
+                return val / 100.0;
+              };
+              estado.x = parseCoord(msg[4], msg[5]);
+              estado.y = parseCoord(msg[6], msg[7]);
+              estado.z = parseCoord(msg[8], msg[9]);
+              estado.temPos = true;
+              break;
+            }
+          }
+        }
+
+        // 2. RESPIRAÇÃO (0x81) - Só processa com presença
+        else if (estado.presenca && control == CMD_BREATH_INF) {
+          if (command == 0x01) { // TIPO DE RESPIRAÇÃO
+            if (msg[4] == 0x01) mqtt.publish(TOPICO_TIPORESPIRACAO, "R");      // Normal
+            else if (msg[4] == 0x02) mqtt.publish(TOPICO_TIPORESPIRACAO, "A"); // Acelerada
+            else if (msg[4] == 0x03) mqtt.publish(TOPICO_TIPORESPIRACAO, "L"); // Lenta
+            else if (msg[4] == 0x04) mqtt.publish(TOPICO_TIPORESPIRACAO, "W"); // Aguardando
+          } else if (command == 0x02) { // BREATH_VAL (RPM)
+            mqtt.publish(TOPICO_RESPIRACAO, String(msg[4]).c_str());
+          } else if (command == 0x05) { // BREATH_WAVE (5 pontos)
+            filaResp.adicionar(msg[4], msg[5], msg[6], msg[7], msg[8]);
+          }
+        }
+
+        // 3. BATIMENTOS CARDÍACOS (0x85) - Só processa com presença
+        else if (estado.presenca && control == CMD_HEART_INF) {
+          if (command == 0x02) { // HEART_RATE (BPM)
+            mqtt.publish(TOPICO_BATIMENTOS, String(msg[4]).c_str());
+          } else if (command == 0x05) { // HEART_RATE_WAVE (5 pontos)
+            filaBat.adicionar(msg[4], msg[5], msg[6], msg[7], msg[8]);
+          }
+        }
+      }
+    }
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -170,7 +275,7 @@ void setup() {
 
   Serial.println("Inicializando radar em modo tempo real...");
   delay(500);
-  radar.ModeSelect_fuc(1);
+  radar.ModeSelect_fuc(1); // Ativa o envio das ondas em tempo real
 
   WiFi.mode(WIFI_STA);
   WiFi.begin(WIFI_SSID, WIFI_PASSWORD);
@@ -181,8 +286,7 @@ void setup() {
     Serial.print(".");
   }
 
-  Serial.println();
-  Serial.println("WiFi conectado!");
+  Serial.println("\nWiFi conectado!");
   Serial.print("IP: ");
   Serial.println(WiFi.localIP());
 
@@ -194,28 +298,18 @@ void setup() {
     Serial.println("MQTT desconectado!");
   };
 
-  mqtt.connection_failure_callback = [] {
-    Serial.println("Falha ao conectar ao MQTT. Verifique broker, usuário e senha.");
-  };
-
   mqtt.begin();
 }
 
-// ---------------------------------------------------------------------------
 void loop() {
   static uint32_t lastDebug = 0;
-
   if (millis() - lastDebug >= 5000) {
     lastDebug = millis();
-    Serial.printf(
-      "Alive: %lu | Heap: %u | WiFi: %d | UART: %d\n",
-      millis(), ESP.getFreeHeap(),
-      WiFi.status(), RadarSerial.available()
-    );
+    Serial.printf("Alive: %lu | Heap: %u | WiFi: %d | UART: %d\n",
+                  millis(), ESP.getFreeHeap(), WiFi.status(), RadarSerial.available());
   }
 
   static uint32_t lastReconnect = 0;
-
   if (WiFi.status() != WL_CONNECTED) {
     if (millis() - lastReconnect >= 10000) {
       lastReconnect = millis();
@@ -225,86 +319,10 @@ void loop() {
     mqtt.loop();
   }
 
-  // ---- Presença, movimento, distância e posição ---------------------------
-  radar.HumanExis_Func();
+  // Lê e distribui todos os pacotes disponíveis na serial sem perda
+  processarRadar();
 
-  if (radar.sensor_report != 0x00) {
-    switch (radar.sensor_report) {
-      case NOONE:
-        estado.presenca = false;
-        estado.movendo  = false;
-        estado.temMov   = false;
-        estado.temDist  = false;
-        estado.temPos   = false;
-        filaResp.limpar(); // Descarta pontos pendentes imediatamente
-        filaBat.limpar();
-        break;
-
-      case SOMEONE:
-        estado.presenca = true;
-        break;
-
-      case STATION:
-        estado.presenca = true;
-        estado.movendo  = false;
-        break;
-
-      case MOVE:
-        estado.presenca = true;
-        estado.movendo  = true;
-        break;
-
-      case BODYVAL:
-        estado.movimento = radar.bodysign_val;
-        estado.temMov    = true;
-        break;
-
-      case DISVAL:
-        estado.distancia = radar.distance;
-        estado.temDist   = true;
-        break;
-
-      case DIREVAL:
-        estado.x = radar.Dir_x;
-        estado.y = radar.Dir_y;
-        estado.z = radar.Dir_z;
-        estado.temPos = true;
-        break;
-    }
-  }
-
-  // ---- Respiração e batimentos (só processa se houver presença) ----------
-  radar.Breath_Heart();
-
-  if (estado.presenca && radar.sensor_report != 0x00) {
-    switch (radar.sensor_report) {
-      case HEARTRATEVAL: {
-        int batimentos = radar.heart_rate;
-        mqtt.publish(TOPICO_BATIMENTOS, String(batimentos).c_str());
-        break;
-      }
-
-      case HEARTRATEWAVE:
-        filaBat.adicionar(radar.heart_point_1, radar.heart_point_2,
-                          radar.heart_point_3, radar.heart_point_4,
-                          radar.heart_point_5);
-        break;
-
-      case BREATHVAL: {
-        int respiracao = radar.breath_rate;
-        mqtt.publish(TOPICO_RESPIRACAO, String(respiracao).c_str());
-        break;
-      }
-
-      case BREATHWAVE:
-        filaResp.adicionar(radar.breath_point_1, radar.breath_point_2,
-                           radar.breath_point_3, radar.breath_point_4,
-                           radar.breath_point_5);
-        break;
-    }
-  }
-
-  // ---- Despacha 1 ponto individual de cada onda a cada 200 ms -------------
+  // Despacha 1 ponto individual de cada onda a cada 200 ms
   if (millis() - ultimoEnvioOnda >= INTERVALO_ONDA_MS) {
     ultimoEnvioOnda = millis();
 
@@ -324,12 +342,11 @@ void loop() {
     }
   }
 
-
-  // ---- Publicação periódica do estado --------------------------------------
+  // Publicação periódica do estado
   if (millis() - ultimaPublicacao >= INTERVALO_PUBLICACAO_MS) {
     ultimaPublicacao = millis();
     publicaEstado();
   }
 
-  delay(10); // Mantém o loop rápido para não perder bytes da UART
+  delay(5);
 }
