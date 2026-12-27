@@ -29,7 +29,7 @@
 #endif
 
 #ifndef MQTT_CLIENT_ID
-#define MQTT_CLIENT_ID "esp32c3-radar"
+#define MQTT_CLIENT_ID "esp32-radar"
 #endif
 
 #ifndef MQTT_USERNAME
