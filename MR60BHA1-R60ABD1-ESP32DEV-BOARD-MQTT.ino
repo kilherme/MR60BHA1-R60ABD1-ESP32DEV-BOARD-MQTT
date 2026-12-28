@@ -21,9 +21,10 @@
 #define I2C_SDA 21
 #define I2C_SCL 22
 
-// Intervalos de publicação
-#define INTERVALO_PUBLICACAO_MS 1000
-#define INTERVALO_ONDA_MS       200  // 1 ponto a cada 200 ms (5 Hz)
+// Intervalos de publicação e tolerância
+#define INTERVALO_PUBLICACAO_MS    1000
+#define INTERVALO_ONDA_MS          200    // 1 ponto a cada 200 ms (5 Hz)
+#define HISTERESE_AUSENCIA_MS      30000  // 30 segundos de tolerância antes de zerar presença
 
 // Broker MQTT
 #ifndef MQTT_HOST
@@ -129,15 +130,17 @@ uint32_t ultimoEnvioOnda = 0;
 // Estado mais recente lido do radar e sensores
 // ---------------------------------------------------------------------------
 struct EstadoRadar {
-  bool  presenca     = false;
-  bool  movendo      = false;
-  bool  temMov       = false;
-  bool  temDist      = false;
-  bool  temPos       = false;
-  float movimento    = 0;
-  float distancia    = 0;
-  float x = 0, y = 0, z = 0;
-  float luminosidade = -1.0;
+  bool     presenca           = false; // Estado consolidado (com histerese)
+  bool     presencaRadar      = false; // Estado instantâneo bruto do sensor
+  uint32_t inicioAusenciaMs   = 0;     // Momento em que o sensor relatou NOONE
+  bool     movendo            = false;
+  bool     temMov             = false;
+  bool     temDist            = false;
+  bool     temPos             = false;
+  float    movimento          = 0;
+  float    distancia          = 0;
+  float    x = 0, y = 0, z = 0;
+  float    luminosidade       = -1.0;
 } estado;
 
 uint32_t ultimaPublicacao = 0;
@@ -151,8 +154,32 @@ void publicaFloat(const char* topico, float valor, int casas = 2) {
   mqtt.publish(topico, buf);
 }
 
+// Registra detecção humana instantânea e cancela contagem de ausência
+void confirmarPresenca() {
+  estado.presenca         = true;
+  estado.presencaRadar    = true;
+  estado.inicioAusenciaMs = 0;
+}
+
+// Verifica se a ausência já passou dos 30 segundos configurados
+void atualizarHisteresePresenca() {
+  if (estado.presenca && !estado.presencaRadar) {
+    if (millis() - estado.inicioAusenciaMs >= HISTERESE_AUSENCIA_MS) {
+      estado.presenca         = false;
+      estado.movendo          = false;
+      estado.temMov           = false;
+      estado.movimento        = 0;
+      estado.temDist          = false;
+      estado.temPos           = false;
+      estado.inicioAusenciaMs = 0;
+      filaResp.limpar();
+      filaBat.limpar();
+      Serial.println("Ausencia confirmada apos 30s. Filas limpas.");
+    }
+  }
+}
+
 void publicaEstado() {
-  // Lê luminosidade do BH1750 se estiver inicializado
   if (bh1750Ativo && lightMeter.measurementReady()) {
     float lux = lightMeter.readLightLevel();
     if (lux >= 0) {
@@ -214,27 +241,24 @@ void processarRadar() {
         if (control == CMD_HUMAN_PSE) {
           switch (command) {
             case 0x01: // PRESENCE_INF
-              if (msg[4] == 0x00) { // NOONE
-                estado.presenca  = false;
-                estado.movendo   = false;
-                estado.temMov    = false;
-                estado.movimento = 0;
-                estado.temDist   = false;
-                estado.temPos    = false;
-                filaResp.limpar();
-                filaBat.limpar();
+              if (msg[4] == 0x00) { // NOONE -> Inicia contagem de histerese
+                if (estado.presencaRadar) {
+                  estado.presencaRadar    = false;
+                  estado.movendo          = false;
+                  estado.inicioAusenciaMs = millis();
+                }
               } else if (msg[4] == 0x01) { // SOMEONE
-                estado.presenca = true;
+                confirmarPresenca();
               }
               break;
 
             case 0x02: // MOVE_INF
               if (msg[4] == 0x01) {
-                estado.presenca = true;
-                estado.movendo  = false;
+                confirmarPresenca();
+                estado.movendo = false;
               } else if (msg[4] == 0x02) {
-                estado.presenca = true;
-                estado.movendo  = true;
+                confirmarPresenca();
+                estado.movendo = true;
               }
               break;
 
@@ -263,114 +287,117 @@ void processarRadar() {
           }
         }
 
-        // 2. RESPIRAÇÃO (0x81) - Só processa com presença
+        // 2. RESPIRAÇÃO (0x81) - Processa enquanto houver presença (incluindo janela de histerese)
         else if (estado.presenca && control == CMD_BREATH_INF) {
           if (command == 0x01) { // TIPO DE RESPIRAÇÃO
-            if (msg[4] == 0x01) mqtt.publish(TOPICO_TIPORESPIRACAO, "R");      // Normal
-            else if (msg[4] == 0x02) mqtt.publish(TOPICO_TIPORESPIRACAO, "A"); // Acelerada
-            else if (msg[4] == 0x03) mqtt.publish(TOPICO_TIPORESPIRACAO, "L"); // Lenta
-            else if (msg[4] == 0x04) mqtt.publish(TOPICO_TIPORESPIRACAO, "W"); // Aguardando
+            if (msg[4] == 0x01) mqtt.publish(TOPICO_TIPORESPIRACAO, "R");
+            else if (msg[4] == 0x02) mqtt.publish(TOPICO_TIPORESPIRACAO, "A");
+            else if (msg[4] == 0x03) mqtt.publish(TOPICO_TIPORESPIRACAO, "L");
+            else if (msg[4] == 0x04) mqtt.publish(TOPICO_TIPORESPIRACAO, "W");
           } else if (command == 0x02) { // BREATH_VAL (RPM)
             mqtt.publish(TOPICO_RESPIRACAO, String(msg[4]).c_str());
           } else if (command == 0x05) { // BREATH_WAVE (5 pontos)
-            filaResp.adicionar(msg[4], msg[5], msg[6], msg[7], msg[8]);
-          }
-        }
 
-        // 3. BATIMENTOS CARDÍACOS (0x85) - Só processa com presença
-        else if (estado.presenca && control == CMD_HEART_INF) {
-          if (command == 0x02) { // HEART_RATE (BPM)
-            mqtt.publish(TOPICO_BATIMENTOS, String(msg[4]).c_str());
-          } else if (command == 0x05) { // HEART_RATE_WAVE (5 pontos)
-            filaBat.adicionar(msg[4], msg[5], msg[6], msg[7], msg[8]);
-          }
-        }
-      }
-    }
-  }
+filaResp.adicionar(msg[4], msg[5], msg[6], msg[7], msg[8]);
 }
+}
+
+          
+// 3. BATIMENTOS CARDÍACOS (0x85)
+else if (estado.presenca && control == CMD_HEART_INF) {
+if (command == 0x02) { // HEART_RATE (BPM)
+mqtt.publish(TOPICO_BATIMENTOS, String(msg[4]).c_str());
+} else if (command == 0x05) { // HEART_RATE_WAVE (5 pontos)
+filaBat.adicionar(msg[4], msg[5], msg[6], msg[7], msg[8]);
+}
+}
+}
+}
+}
+}
+
 
 // ---------------------------------------------------------------------------
 void setup() {
   Serial.begin(115200);
-
-  // Inicializa barramento I2C e BH1750
   Wire.begin(I2C_SDA, I2C_SCL);
   if (lightMeter.begin(BH1750::CONTINUOUS_HIGH_RES_MODE)) {
     bh1750Ativo = true;
-    Serial.println("BH1750 inicializado com sucesso!");
+  Serial.println("BH1750 inicializado com sucesso!");
   } else {
-    Serial.println("Aviso: BH1750 nao encontrado. Verifique SDA/SCL e endereco (0x23/0x5C).");
+  Serial.println("Aviso: BH1750 nao encontrado. Verifique SDA/SCL e endereco (0x23/0x5C).");
   }
-
-  // Inicializa Radar
   RadarSerial.setRxBufferSize(2048);
   RadarSerial.begin(115200, SERIAL_8N1, 16, 17);
   RadarSerial.setTimeout(50);
+  Serial.println("Inicializando radar em modo tempo real...");
+  delay(500);
+  radar.ModeSelect_fuc(1);
+  WiFi.mode(WIFI_STA);
+  WiFi.begin(WIFI_SSID, WIFI_PASSWORD);
+  Serial.print("Conectando ao WiFi");
+  while (WiFi.status() != WL_CONNECTED) {
+    delay(500);
+    Serial.print(".");
+  }
+  Serial.println("\nWiFi conectado!");
+  Serial.print("IP: ");
+  Serial.println(WiFi.localIP());
+  mqtt.connected_callback = [] {
+  Serial.println("MQTT conectado!");
+  };
+  mqtt.disconnected_callback = [] {
+  Serial.println("MQTT desconectado!");
+  };
+  mqtt.begin();
+}
 
-Serial.println("Inicializando radar em modo tempo real...");
-delay(500);
-radar.ModeSelect_fuc(1); // Ativa o envio das ondas em tempo real
-// WiFi
-WiFi.mode(WIFI_STA);
-WiFi.begin(WIFI_SSID, WIFI_PASSWORD);
-Serial.print("Conectando ao WiFi");
-while (WiFi.status() != WL_CONNECTED) {
-delay(500);
-Serial.print(".");
-}
-Serial.println("\nWiFi conectado!");
-Serial.print("IP: ");
-Serial.println(WiFi.localIP());
-// MQTT
-mqtt.connected_callback = [] {
-Serial.println("MQTT conectado!");
-};
-mqtt.disconnected_callback = [] {
-Serial.println("MQTT desconectado!");
-};
-mqtt.begin();
-}
+
 // ---------------------------------------------------------------------------
 void loop() {
-static uint32_t lastDebug = 0;
-if (millis() - lastDebug >= 5000) {
-lastDebug = millis();
-Serial.printf("Alive: %lu | Heap: %u | WiFi: %d | UART: %d | Lux: %.1f\n",
-millis(), ESP.getFreeHeap(), WiFi.status(),
-RadarSerial.available(), estado.luminosidade);
-}
-static uint32_t lastReconnect = 0;
-if (WiFi.status() != WL_CONNECTED) {
-if (millis() - lastReconnect >= 10000) {
-lastReconnect = millis();
-WiFi.reconnect();
-}
-} else {
+  static uint32_t lastDebug = 0;
+  if (millis() - lastDebug >= 5000) {
+    lastDebug = millis();
+    Serial.printf("Alive: %lu | Heap: %u | WiFi: %d | UART: %d | Lux: %.1f\n",
+    millis(), ESP.getFreeHeap(), WiFi.status(),
+    RadarSerial.available(), estado.luminosidade);
+  }
+  static uint32_t lastReconnect = 0;
+  if (WiFi.status() != WL_CONNECTED) {
+    if (millis() - lastReconnect >= 10000) {
+    lastReconnect = millis();
+    WiFi.reconnect();
+    }
+  } else {
 mqtt.loop();
 }
-// Lê e distribui todos os pacotes disponíveis na serial sem perda
-processarRadar();
-// Despacha 1 ponto individual de cada onda a cada 200 ms
-if (millis() - ultimoEnvioOnda >= INTERVALO_ONDA_MS) {
-ultimoEnvioOnda = millis();
-if (estado.presenca) {
-uint8_t ponto;
-char buf[8];
-if (filaResp.retirar(ponto)) {
-snprintf(buf, sizeof(buf), "%u", ponto);
-mqtt.publish(TOPICO_ONDA_RESPIRACAO, buf);
-}
-if (filaBat.retirar(ponto)) {
-snprintf(buf, sizeof(buf), "%u", ponto);
-mqtt.publish(TOPICO_ONDA_BATIMENTOS, buf);
-}
-}
-}
-// Publicação periódica do estado (inclui BH1750)
-if (millis() - ultimaPublicacao >= INTERVALO_PUBLICACAO_MS) {
-ultimaPublicacao = millis();
-publicaEstado();
-}
+  
+// Lê pacotes da serial e atualiza temporizador da histerese
+  processarRadar();
+  atualizarHisteresePresenca();
+  
+  // Despacha 1 ponto individual de cada onda a cada 200 ms
+  if (millis() - ultimoEnvioOnda >= INTERVALO_ONDA_MS) {
+    ultimoEnvioOnda = millis();
+    if (estado.presenca) {
+      uint8_t ponto;
+      char buf[8];
+      if (filaResp.retirar(ponto)) {
+        snprintf(buf, sizeof(buf), "%u", ponto);
+        mqtt.publish(TOPICO_ONDA_RESPIRACAO, buf);
+      }
+      if (filaBat.retirar(ponto)) {
+        snprintf(buf, sizeof(buf), "%u", ponto);
+        mqtt.publish(TOPICO_ONDA_BATIMENTOS, buf);
+      }
+    }
+  }
+
+  
+  // Publicação periódica do estado (inclui BH1750)
+  if (millis() - ultimaPublicacao >= INTERVALO_PUBLICACAO_MS) {
+    ultimaPublicacao = millis();
+    publicaEstado();
+  }
 delay(5);
 }
